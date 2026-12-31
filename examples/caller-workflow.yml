@@ -1,0 +1,31 @@
+name: AI Review Gate
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+jobs:
+  review:
+    name: AI Review Gate
+    if: github.event.pull_request.draft == false
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: write
+    uses: OWNER/ai-review-gate/.github/workflows/reusable-ai-review-gate.yml@FULL_COMMIT_SHA
+    with:
+      # model은 ai-review-gate.json에서 설정합니다.
+      # 대상 저장소에 공통 규칙 파일이 있을 때만 지정합니다.
+      # shared_contract_path: .github/review.md
+      contract_paths: |-
+        AGENTS.md
+        CLAUDE.md
+      enforce: false
+      comment: true
+      fail_on_tool_error: false
+      max_diff_bytes: 500000
+      max_changed_files: 200
+    secrets:
+      ai_api_key: ${{ secrets.AI_REVIEW_API_KEY }}
+      # OpenAI 사용 시 위 입력을 다음 입력으로 교체합니다.
+      # openai_api_key: ${{ secrets.OPENAI_API_KEY }}

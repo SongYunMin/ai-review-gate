@@ -1,3 +1,4 @@
+import type { ReviewLanguage } from './review-config';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
@@ -13,7 +14,7 @@ import {
 export const defaultReviewResultPath = path.join('reports', 'review-result.json');
 export const defaultReviewReportPath = path.join('reports', 'review-report.md');
 
-type GateDecision = 'BLOCKED' | 'WARN' | 'PASS';
+type GateDecision = 'NOT_EVALUATED' | 'BLOCKED' | 'WARN' | 'PASS';
 
 type CiCheckResult = {
   check: 'npm run build' | 'npm test';
@@ -21,6 +22,7 @@ type CiCheckResult = {
 };
 
 type RenderReviewReportOptions = {
+  language?: ReviewLanguage;
   enforce?: boolean;
   ciContext?: string;
 };
@@ -72,20 +74,37 @@ export const resolveGateDecision = (result: ReviewResult): GateDecision => {
     return 'BLOCKED';
   }
 
+  if ((result.validationWarnings?.length ?? 0) > 0) {
+    return 'NOT_EVALUATED';
+  }
+
   const hasNonBlockingViolation = result.violations.some((violation) => violation.violated);
   return hasNonBlockingViolation ? 'WARN' : 'PASS';
 };
 
-const gateDecisionMessage = (decision: GateDecision): string => {
+const gateDecisionMessage = (decision: GateDecision, english: boolean): string => {
+  if (english) {
+    return {
+      NOT_EVALUATED: 'Some findings failed validation. The decision is pending.',
+      BLOCKED: 'This PR meets the blocking criteria.',
+      WARN: 'Review the findings before merging.',
+      PASS: 'No blocking violations were found.',
+    }[decision];
+  }
+
+  if (decision === 'NOT_EVALUATED') {
+    return 'AI 응답 일부가 계약 검증을 통과하지 못해 이 PR의 정책 결과를 확정하지 않았습니다.';
+  }
+
   if (decision === 'BLOCKED') {
-    return '이 PR은 AGENTS.md Review Contract 기준으로 merge 차단 대상입니다.';
+    return '이 PR은 적용된 Review Contract 기준으로 merge 차단 대상입니다.';
   }
 
   if (decision === 'WARN') {
     return '이 PR은 merge 차단 대상은 아니지만 Review Contract violation 검토가 필요합니다.';
   }
 
-  return '이 PR은 AGENTS.md Review Contract 기준으로 차단 위반이 없습니다.';
+  return '이 PR은 적용된 Review Contract 기준으로 차단 위반이 없습니다.';
 };
 
 const parseExitCodeForCheck = (ciContext: string, check: CiCheckResult['check']): number | undefined => {
@@ -122,31 +141,38 @@ export const parseCiContext = (ciContext?: string): CiCheckResult[] => {
   });
 };
 
-// structured violation result를 사람이 읽는 한국어 Markdown 리포트로 변환합니다.
+// structured violation result를 사람이 읽는 Markdown 리포트로 변환합니다.
 export const renderReviewReport = (result: ReviewResult, options: RenderReviewReportOptions = {}): string => {
+  const english = options.language === 'en';
   const violatedRules = result.violations.filter((violation) => violation.violated);
-  const blockingViolations = violatedRules.filter((violation) => violation.gate === 'error');
-  const warningViolations = violatedRules.filter((violation) => violation.gate === 'warning');
+  const blockingViolations = violatedRules.filter(
+    (violation) =>
+      violation.gate === 'error' &&
+      violation.enforcement !== 'advisory' &&
+      (violation.confidence === 'MEDIUM' || violation.confidence === 'HIGH'),
+  );
+  const warningViolations = violatedRules.filter((violation) => !blockingViolations.includes(violation));
   const severityCounts = countBySeverity(violatedRules);
   const gateCounts = countByGate(violatedRules);
   const decision = resolveGateDecision(result);
   const ciChecks = parseCiContext(options.ciContext);
+  const validationWarnings = result.validationWarnings ?? [];
   const lines: string[] = [
     '<!-- ai-review-gate-report -->',
     '',
-    '# AI Review Gate 리포트',
+    english ? '# AI Review Gate report' : '# AI Review Gate 리포트',
     '',
     `## 🚦 Gate Decision: ${decision}`,
     '',
-    gateDecisionMessage(decision),
+    gateDecisionMessage(decision, english),
     '',
-    '| 항목 | 값 |',
+    english ? '| Metric | Value |' : '| 항목 | 값 |',
     '|---|---|',
     `| Overall risk | ${result.overallRisk} |`,
     `| Enforcement | ${options.enforce ? 'ON' : 'OFF'} |`,
     `| Blocking violations | ${blockingViolations.length} |`,
     `| Warning violations | ${warningViolations.length} |`,
-    '| Decision rule | `gate=error && confidence>=MEDIUM` |',
+    '| Decision rule | `gate=error && enforcement=deterministic && confidence>=MEDIUM` |',
     '',
     '## Blocking Rules',
     '',
@@ -161,7 +187,7 @@ export const renderReviewReport = (result: ReviewResult, options: RenderReviewRe
               } | ${escapeTableCell(summarizeText(violation.problem || violation.evidence))} |`,
           ),
         ]
-      : ['차단 규칙 위반은 없습니다.']),
+      : [english ? 'No blocking violations.' : '차단 규칙 위반은 없습니다.']),
     '',
     '## CI Context',
     '',
@@ -171,38 +197,44 @@ export const renderReviewReport = (result: ReviewResult, options: RenderReviewRe
           '|---|---:|',
           ...ciChecks.map((check) => `| ${check.check} | ${check.exitCode} |`),
           '',
-          '빌드와 테스트 결과가 통과하더라도 Review Contract 위반은 별도의 merge decision으로 처리될 수 있습니다.',
+          english ? 'Review rules are evaluated independently of build and test results.' : '빌드와 테스트 결과가 통과하더라도 Review Contract 위반은 별도의 merge decision으로 처리될 수 있습니다.',
         ]
       : ['CI context attached: no']),
     '',
-    '## 요약',
+    english ? '## Summary' : '## 요약',
     '',
     result.summary,
     '',
-    '## 심각도별 지적 사항 수',
+    english ? '## Validation warnings' : '## AI 응답 검증 경고',
     '',
-    '| 심각도 | 개수 |',
+    ...(validationWarnings.length > 0
+      ? validationWarnings.map((warning) => `- ${warning}`)
+      : [english ? 'No AI findings were excluded.' : '검증에서 제외된 AI 응답은 없습니다.']),
+    '',
+    english ? '## Findings by severity' : '## 심각도별 지적 사항 수',
+    '',
+    english ? '| Severity | Count |' : '| 심각도 | 개수 |',
     '|---|---:|',
     ...severityOrder.map((severity) => `| ${severity} | ${severityCounts[severity]} |`),
     '',
-    '## Gate별 위반 수',
+    english ? '## Findings by gate' : '## Gate별 위반 수',
     '',
-    '| Gate | 개수 |',
+    english ? '| Gate | Count |' : '| Gate | 개수 |',
     '|---|---:|',
     ...gateOrder.map((gate) => `| ${gate} | ${gateCounts[gate]} |`),
     '',
-    '## 규칙 위반 표',
+    english ? '## Violations' : '## 규칙 위반 표',
     '',
-    '| Rule | Severity | Gate | Confidence | File |',
-    '|---|---|---|---|---|',
+    '| Rule | Severity | Gate | Enforcement | Confidence | File |',
+    '|---|---|---|---|---|---|',
     ...violatedRules.map(
       (violation) =>
-        `| ${escapeTableCell(violation.ruleId)} | ${violation.severity} | ${violation.gate} | ${violation.confidence} | ${escapeTableCell(
+        `| ${escapeTableCell(violation.ruleId)} | ${violation.severity} | ${violation.gate} | ${violation.enforcement ?? 'deterministic'} | ${violation.confidence} | ${escapeTableCell(
           violation.file,
         )} |`,
     ),
     '',
-    '## 상세 위반',
+    english ? '## Details' : '## 상세 위반',
     '',
   ];
 
@@ -210,9 +242,10 @@ export const renderReviewReport = (result: ReviewResult, options: RenderReviewRe
     lines.push(
       `### ${violation.ruleId} — ${violation.ruleTitle}`,
       '',
-      `- **Contract:** \`AGENTS.md > ${violation.ruleId}\``,
+      `- **Contract:** \`${violation.source ?? 'AGENTS.md'} > ${violation.ruleId}\``,
       `- **Severity:** ${violation.severity}`,
       `- **Gate:** ${violation.gate}`,
+      `- **Enforcement:** ${violation.enforcement ?? 'deterministic'}`,
       `- **Confidence:** ${violation.confidence}`,
       `- **File:** \`${violation.file}\``,
       `- **Line hint:** ${violation.lineHint}`,
@@ -224,13 +257,13 @@ export const renderReviewReport = (result: ReviewResult, options: RenderReviewRe
   }
 
   if (violatedRules.length === 0) {
-    lines.push('보고된 규칙 위반이 없습니다.', '');
+    lines.push(english ? 'No violations reported.' : '보고된 규칙 위반이 없습니다.', '');
   }
 
   lines.push(
     '---',
     '',
-    '이 리포트는 자동화된 보조 검토 자료이며, 최종 승인은 사람이 책임집니다.',
+    english ? 'This automated review assists human reviewers. Final approval is their responsibility.' : '이 리포트는 자동화된 보조 검토 자료이며, 최종 승인은 사람이 책임집니다.',
     '',
   );
 

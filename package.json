@@ -1,11 +1,12 @@
 {
   "name": "ai-review-gate",
   "version": "1.0.0",
-  "description": "AGENTS.md Review Contract 기반 AI Review Gate 데모",
+  "description": "Markdown 리뷰 규칙으로 변경 사항을 검토하는 CLI와 GitHub Actions 도구",
   "main": "dist/index.js",
   "scripts": {
     "dev": "tsx src/index.ts",
     "build": "tsc --noEmit",
+    "pack:cli": "tsc -p tsconfig.cli.json && node scripts/package-cli.cjs && npm pack ./dist --pack-destination dist",
     "test": "vitest run",
     "ai-review": "tsx scripts/ai-review.ts",
     "ai-review:mock": "AI_REVIEW_MOCK=1 tsx scripts/ai-review.ts",

@@ -1,0 +1,17 @@
+{
+  "provider": "gemini",
+  "model": null,
+  "language": "ko",
+  "rules": {
+    "R-SEC-001": "error",
+    "R-TEST-100": "warning",
+    "R-DOC-001": {
+      "title": "Document new environment variables",
+      "severity": "MEDIUM",
+      "gate": "warning",
+      "appliesTo": ["src/**"],
+      "rule": "새 필수 환경 변수를 추가할 때 설정 예시도 갱신합니다.",
+      "expectedEvidence": ["새 필수 변수 사용 위치와 예시 파일 변경 누락"]
+    }
+  }
+}

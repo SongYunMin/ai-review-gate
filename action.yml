@@ -1,0 +1,47 @@
+name: AI Review Gate
+description: Review pull requests against repository rules and generate Markdown and JSON reports.
+branding:
+  icon: check-square
+  color: blue
+inputs:
+  github_token:
+    description: Token with read access to pull requests and contents
+    required: true
+  ai_api_key:
+    description: Gemini API key
+    required: false
+  openai_api_key:
+    description: OpenAI API key
+    required: false
+  enforce:
+    description: Fail on a blocking violation
+    default: 'false'
+outputs:
+  decision:
+    description: PASS, WARN, BLOCKED or NOT_EVALUATED
+    value: ${{ steps.engine.outputs.decision }}
+  report_path:
+    description: Markdown report path
+    value: ${{ steps.engine.outputs.report_path }}
+  result_path:
+    description: JSON report path
+    value: ${{ steps.engine.outputs.result_path }}
+runs:
+  using: composite
+  steps:
+    - id: engine
+      uses: $/.github/actions/ai-review-gate
+      with:
+        github_token: ${{ inputs.github_token }}
+        ai_api_key: ${{ inputs.ai_api_key }}
+        openai_api_key: ${{ inputs.openai_api_key }}
+    - shell: bash
+      env:
+        DECISION: ${{ steps.engine.outputs.decision }}
+        ENFORCE: ${{ inputs.enforce }}
+      run: |
+        case "$DECISION" in
+          PASS|WARN) exit 0 ;;
+          BLOCKED) if [ "$ENFORCE" = true ]; then exit 10; fi ;;
+          *) exit 2 ;;
+        esac

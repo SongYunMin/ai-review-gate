@@ -1,0 +1,15 @@
+{
+  "provider": "gemini",
+  "model": "gemini-3.1-flash-lite",
+  "language": "ko",
+  "rules": {
+    "R-DOC-001": {
+      "title": "Document required environment variables",
+      "severity": "MEDIUM",
+      "gate": "warning",
+      "appliesTo": ["examples/**"],
+      "rule": "예시 코드에서 새 필수 환경 변수를 읽으면 examples/README.md에도 변수 이름과 용도를 문서화해야 합니다.",
+      "expectedEvidence": ["필수 환경 변수를 읽는 코드의 파일과 줄", "같은 diff에 examples/README.md 변경이 없는지 확인"]
+    }
+  }
+}
