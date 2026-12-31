@@ -1,0 +1,19 @@
+name: Verify AI Review Gate
+on:
+  pull_request:
+    branches: [verify/review-gate-base]
+    types: [opened]
+jobs:
+  review:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'verify/review-gate-pr'
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: write
+    uses: SongYunMin/ai-review-gate/.github/workflows/reusable-ai-review-gate.yml@ba9778689413a247f9736dca5962835eb528921d
+    with:
+      enforce: false
+      fail_on_tool_error: true
+      comment: true
+    secrets:
+      ai_api_key: ${{ secrets.GEMINI_API_KEY }}
